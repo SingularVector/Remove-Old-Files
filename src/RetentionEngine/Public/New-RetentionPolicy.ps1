@@ -5,8 +5,8 @@ function New-RetentionPolicy
     Creates one cleanup rule in the SQL Server configuration table.
     .DESCRIPTION
     Saves a new rule and returns the database's inserted values. Does not scan or
-    delete files, schedule a job, or change existing rules. Last-execution fields
-    start NULL. WhatIf validates the settings without connecting to SQL Server.
+    delete files, schedule a job, or change existing rules. No run history is created.
+    WhatIf validates the settings without connecting to SQL Server.
     .PARAMETER JobName
     Logical job name. Multiple rules may share this name.
     .PARAMETER CleanupPath
@@ -22,6 +22,8 @@ function New-RetentionPolicy
     Creates a disabled rule for later review. Rules are enabled by default.
     .PARAMETER Credential
     Optional SQL login; omit to use the current Windows identity.
+    .PARAMETER TrustServerCertificate
+    Opt-in for isolated labs: encrypts SQL traffic but skips server certificate validation.
     .EXAMPLE
     New-RetentionPolicy -ServerInstance SQL01 -Database Automation -JobName AppLogs -CleanupPath 'D:\Logs' -FileExtension log -RetentionDays 30 -IncludeSubfolders -WhatIf
     Previews creation without contacting SQL Server or touching files.
@@ -56,7 +58,8 @@ function New-RetentionPolicy
 
         [switch]$IncludeSubfolders,
         [switch]$Disabled,
-        [pscredential]$Credential
+        [pscredential]$Credential,
+        [switch]$TrustServerCertificate
     )
 
     foreach ($setting in $ServerInstance, $Database, $JobName)
@@ -159,11 +162,12 @@ VALUES
     {
         $sqlParameters = (
             @{
-                ServerInstance = $ServerInstance
-                Database       = $Database
-                Query          = $query
-                Credential     = $Credential
-                Parameters     = $parameters
+                ServerInstance         = $ServerInstance
+                Database               = $Database
+                Query                  = $query
+                Credential             = $Credential
+                TrustServerCertificate = [bool]$TrustServerCertificate
+                Parameters             = $parameters
             }
         )
         Invoke-RetentionSqlQuery @sqlParameters

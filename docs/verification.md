@@ -26,9 +26,13 @@ The original and revised table-creation scripts passed Microsoft's ScriptDom 170
 
 Syntax checks are not a live deployment and do not reproduce an unspecified editor diagnostic. The DDL must still be exercised against the intended SQL Server environment.
 
+## Run-history revision
+
+The 19 December 2026 interactive FS01 lab passed the earlier schema creation, SQL connectivity, rule creation, both previews, four file deletions, exception and recovery, and HTML export. That evidence belongs to the pre-history schema. The consolidated schema installation and history recording require a fresh live acceptance run on Windows SQL Server. The updated local suite on macOS (PowerShell 7.7.0, Pester 5.7.1) passed 168 tests, with 5 platform-dependent skips and no failures; source style passed. SQL Server execution of the consolidated schema has not been verified. Local Pester covers history preflight, confirmed start/completion, preservation of no-write previews and stop-on-history-failure behavior.
+
 ## Live acceptance still required
 
-The live SQL test is tools/Test-SqlServerRelease.ps1. It is implemented but has not been executed from the development Mac. Its assertions cover INSERT/SELECT/UPDATE, both preview modes, actual synthetic-file deletion, timestamps/machine names, a recorded exception and a later success clearing that bit.
+The live SQL test is tools/Test-SqlServerRelease.ps1. It is implemented but has not been executed from the development Mac. Its assertions cover INSERT/SELECT/UPDATE, both preview modes, actual synthetic-file deletion, timestamps/machine names, separate job/rule histories, a recorded exception and a later success updating the latest view without erasing the failure.
 
 Run it in the Windows VM using the intended account and authentication mode. ACL failures, locked files and real UNC shares require those environments when used. The hosted runtimes are not a pinned certification of the minimum supported PowerShell 7.4 runtime.
 

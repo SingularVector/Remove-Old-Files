@@ -1,8 +1,12 @@
 # Remove-Old-Files
 
-Centralised SQL Server cleanup rules, executed sequentially by a Windows scheduled task. RetentionEngine plans by default; deletion requires Execute. Real rule attempts record UTC completion time, an exception flag and the actual machine name.
+Centralised SQL Server cleanup rules, executed sequentially by a Windows scheduled task. RetentionEngine plans by default; deletion requires Execute. Real executions record separate job and rule history (UTC timestamps, host, counts, exceptions and configuration snapshots).
 
 **Current version: 2.0.0-rc1.** Windows x64, PowerShell 7.4 or later and SQL Server. Integrated authentication is the default; SQL credentials are optional. The maintained SQL client and its dependencies are bundled for offline deployment.
+
+SQL connections validate certificates by default. For isolated labs, `-TrustServerCertificate` explicitly skips certificate validation while retaining encryption. Do not enable it in production.
+
+Install `database/sqlserver/001_cleanup_schema.sql` once in an existing automation database. The installer refuses existing cleanup objects and never drops data. The runtime never writes configuration during cleanup.
 
 ## Start here
 

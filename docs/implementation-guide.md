@@ -1,17 +1,17 @@
 # Remove-Old-Files: implementation and operations
 
-Remove-Old-Files centralises cleanup rules in SQL Server. A Windows scheduled task supplies a job name, the PowerShell module reads that job's enabled rules, and it processes them one at a time. Each real attempt records when the rule ran, whether it encountered an exception and which machine executed it.
+Remove-Old-Files centralises cleanup rules in SQL Server. A Windows scheduled task supplies a job name, the PowerShell module reads that job's enabled rules, and it processes them one at a time. Each real job and rule attempt records its own history, including timestamps, host, counts and exceptions.
 
-This is the implementation guide for **RetentionEngine 2.0.0-rc1**. The scope is Windows x64, PowerShell 7.4 or later, SQL Server and one configuration table. The systems engineer chooses the machine and schedule. There is no machine registry, work claiming, parallel worker engine or automatic task deployment.
+This is the implementation guide for **RetentionEngine 2.0.0-rc1**. The scope is Windows x64, PowerShell 7.4 or later, SQL Server, one configuration table and two history tables. The systems engineer chooses the machine and schedule. There is no machine registry, work claiming, parallel worker engine or automatic task deployment.
 
 ## Architecture
 
 ```mermaid
 flowchart LR
-    SE["Systems engineer<br/>Create and discover jobs"] -->|Configuration| SQL[("SQL Server<br/>dbo.CleanupRules")]
+    SE["Systems engineer<br/>Create and discover jobs"] -->|Configuration| SQL[("SQL Server<br/>dbo.CleanupRules<br/>CleanupJobRuns / CleanupRuleRuns")]
     TASK["Windows Task Scheduler<br/>Invoke-RetentionJob.ps1"] -->|JobName| ENGINE["RetentionEngine<br/>Validate, scan and process rules sequentially"]
     SQL -->|Read rules| ENGINE
-    ENGINE -->|Real attempts: last-result fields| SQL
+    ENGINE -->|Real attempts: run history| SQL
     ENGINE -->|Scan; delete only with Execute| FILES["Configured Windows folders<br/>Scope, link and ignore-marker checks"]
     ENGINE --> RESULT["Structured results / JSON<br/>Captured by the task wrapper"]
     ENGINE -.->|Report-only scan| HTML["Optional standalone HTML report"]
@@ -25,7 +25,7 @@ flowchart LR
 | --- | --- |
 | Invoke-RetentionJob.ps1 | Scheduled-task entry point; imports the module and returns process exit codes |
 | src/RetentionEngine/ | Complete runtime module, private helpers and bundled SQL dependencies |
-| database/sqlserver/001_cleanup_rules.sql | One-time table deployment script |
+| database/sqlserver/001_cleanup_schema.sql | One-time transactional installation of configuration, history and view |
 | docs/ | This guide, release gates, architecture diagram and verification evidence |
 | tools/ | Lab generation, acceptance checks, packaging and dependency-maintenance tools |
 | tests/ | Pester behaviour, safety, SQL orchestration and package checks |
@@ -52,9 +52,9 @@ The database script and this guide may be retained with the deployment kit for a
 
 ## 1. Prepare SQL Server
 
-Use an existing automation database. The module does not create a database, login, user or table automatically. Deploy database/sqlserver/001_cleanup_rules.sql manually through the normal database administration process, in a session with no open transaction.
+Use an existing automation database. The module never creates a database, login, user or table. Select the intended database and deploy `database/sqlserver/001_cleanup_schema.sql` manually in a session with no open transaction. Execute the entire SQL file as a single batch (in DBeaver select all text and Execute SQL Statement). The installer creates all three tables, indexes and the latest-run view atomically; it refuses existing cleanup objects and never drops or replaces their data. An earlier unreleased lab schema is not upgraded automatically. Use a fresh disposable database for this release candidate. For a database containing data you need, back it up and plan a separate migration rather than dropping it.
 
-The script refuses any existing schema object named dbo.CleanupRules. It creates the table and job-name index in one transaction, explicitly rolls back caught creation errors and rethrows the original error. It is a deployment script, not a declarative SQL-project table definition. A repeat execution deliberately fails rather than altering existing configuration.
+The final configuration table is:
 
 | Column | Meaning |
 | --- | --- |
@@ -65,26 +65,37 @@ The script refuses any existing schema object named dbo.CleanupRules. It creates
 | RetentionDays | Integer from 1 to 36500 |
 | IncludeSubfolders | Recursion bit; default false |
 | Enabled | Whether the rule participates in the job; default true |
-| LastExecutedAtUtc | UTC completion time of the most recent real attempt |
-| LastHadExceptions | Whether that attempt encountered a scan/removal or unexpected execution exception |
-| LastMachineName | Machine on which that attempt ran; never a routing restriction |
 
-The three last-result fields begin NULL, meaning not yet executed. They are per-rule summaries, not a run-history database. Detailed results belong in the returned object and captured logs.
+History is separate:
 
-The runtime account needs SELECT access and UPDATE permission on the three last-result columns. An account creating policies also needs INSERT and SELECT access. For existing database roles, the DBA can grant permissions along these lines:
+- dbo.CleanupJobRuns: one RunId for each real enabled job attempt, host, UTC start/end, status and aggregate counts/bytes.
+- dbo.CleanupRuleRuns: one RuleRunId per attempted rule, linked to RunId, with a rule policy snapshot, UTC start/end, counts, observed bytes, exception flag and diagnostics. RuleId is retained even if the configuration is later removed; there is no cascading delete from rules.
+- dbo.vw_CleanupRulesLastRun: latest completed attempt per current rule (and NULL last-result fields for rules without completed history). Earlier exceptions remain available in history.
+
+An enabled execution inserts a Running job row and then a Running rule row before any filesystem action for that rule. Terminal writes update only their respective history rows. A Running row can signify an interrupted or uncertain execution; it is not proof that no deletion happened. Do not automatically retry or rewrite such rows. Inspect the filesystem and captured logs. Plans, WhatIf, and disabled-only jobs create no history. Unknown or invalid jobs fail before history is written.
+
+Runtime permissions are SELECT on configuration and SELECT/INSERT/UPDATE on the history tables; no configuration write permissions are needed. The latest-status view is optional for reporting and required by the acceptance tool. The configuration administrator needs INSERT and SELECT. For existing database roles:
 
 ```sql
 GRANT SELECT ON OBJECT::dbo.CleanupRules TO [CleanupRuntime];
-
-GRANT UPDATE (LastExecutedAtUtc, LastHadExceptions, LastMachineName)
-    ON OBJECT::dbo.CleanupRules TO [CleanupRuntime];
+GRANT SELECT, INSERT, UPDATE ON OBJECT::dbo.CleanupJobRuns TO [CleanupRuntime];
+GRANT SELECT, INSERT, UPDATE ON OBJECT::dbo.CleanupRuleRuns TO [CleanupRuntime];
+GRANT SELECT ON OBJECT::dbo.vw_CleanupRulesLastRun TO [CleanupRuntime];
 
 GRANT SELECT, INSERT ON OBJECT::dbo.CleanupRules TO [CleanupAdministrators];
 ```
 
-Replace those role names with your existing principals. The deployment account needs the separate permissions required to create the table and index. These examples do not create users, roles or logins.
+Replace those role names with existing principals. Remove old configuration-write grants from the runtime account if present. These examples do not create users, roles or logins. The DBA owns history retention and backup policy; the module never purges history automatically.
 
-Connections request encryption and certificate validation. The SQL Server certificate must be trusted and match the connection name. Connection timeout is 15 seconds and command timeout is 30 seconds; there is no certificate-validation bypass parameter.
+Example inspection:
+
+```sql
+SELECT * FROM dbo.vw_CleanupRulesLastRun;
+SELECT * FROM dbo.CleanupJobRuns ORDER BY StartedAtUtc DESC;
+SELECT * FROM dbo.CleanupRuleRuns WHERE HadExceptions = 1 ORDER BY StartedAtUtc DESC;
+```
+
+Connections request encryption and certificate validation. The SQL Server certificate must be trusted and match the connection name. Connection timeout is 15 seconds and command timeout is 30 seconds; Certificate validation remains enabled by default. For isolated test environments only, explicitly pass `-TrustServerCertificate` to SQL commands, the scheduled entry script or the acceptance test. Encryption stays enabled, but server identity is not verified (including hostname and certificate chain). Do not enable this switch in production.
 
 ## 2. Connect and create a job's rules
 
@@ -166,13 +177,13 @@ $execution | Select-Object Mode, Status, ProcessedRuleCount, DeletedCount, Error
 $execution.Rules | Select-Object RuleId, Status, HadExceptions, StatusRecorded, ErrorMessage
 ```
 
-Execute is required for deletion. WhatIf prevents both deletion and SQL status updates. A preview does not prove that a later delete will be permitted. A real run checks effective status-update permissions before deleting anything, then processes enabled rules sequentially in RuleId order.
+Execute is required for deletion. WhatIf prevents both deletion and SQL status updates. A preview does not prove that a later delete will be permitted. A real run checks effective history-write permissions before deleting anything, then processes enabled rules sequentially in RuleId order.
 
 An incomplete scan blocks deletion for that rule. Before and after confirmation, each candidate is checked again for containment, ignore markers, links, type, timestamp and length. Changed or declined candidates are skipped. Hidden eligible logs can be removed; read-only files are explicitly refused. ACL and locked-file failures remain errors. No application retry bypasses those failures.
 
-After every real rule attempt, the module records UTC completion, the exception bit and the actual host name. A clean zero-candidate attempt is still recorded and clears an earlier exception bit. Changed/declined candidates can make a result Partial without being exceptions. Plans, WhatIf runs, disabled rules and unattempted rules leave last-result fields unchanged. Configuration errors raise an error before attempts begin and do not rewrite previous status.
+Each real attempt records its UTC completion, exception bit and counts, including a clean zero-candidate attempt. A successful later attempt appears in the latest-run view without erasing earlier failures. Changed/declined candidates can yield Partial without exceptions. The structured result includes RunId and HistoryRecorded; each attempted rule has RuleRunId and StatusRecorded. Preview IDs remain null.
 
-A scan/removal failure can be recorded and the next independent rule processed. If recording itself fails, the job stops before the next rule. Inspect StatusRecorded, Errors and UnattemptedRuleCount. File deletion and SQL updates are not one transaction: earlier deletions cannot be rolled back, and a lost connection can leave an uncertain database write.
+A scan/removal failure can be recorded and the next independent rule processed. If history start cannot be confirmed, no deletion begins for that scope. If terminal history recording fails, the job stops before the next rule and returns a non-success result. Inspect HistoryRecorded, StatusRecorded, Errors and UnattemptedRuleCount. Filesystem deletion and SQL recording are not one transaction; an uncertain write or interruption may leave a Running row and earlier deletions cannot be rolled back.
 
 Save the execution result separately:
 
@@ -221,7 +232,7 @@ $log = 'C:\AutomationLogs\Cleanup\AppLogs.log'
 exit $LASTEXITCODE
 ```
 
-Create the log directory first and keep it outside cleanup scopes. An SE wrapper can load New-LogEntry and record the job/rule IDs, mode, status and errors alongside other automation logs. SingularVector's article **PowerShell Logging: New-LogEntry Revisited** explains the function's logging approach. This module does not import it automatically. The SQL last-result bit is a summary; it does not replace a useful log.
+Create the log directory first and keep it outside cleanup scopes. An SE wrapper can load New-LogEntry and record the job/rule IDs, mode, status and errors alongside other automation logs. SingularVector's article **PowerShell Logging: New-LogEntry Revisited** explains the function's logging approach. This module does not import it automatically. SQL history records summaries and error diagnostics; it does not replace a useful log.
 
 ## Local policies and CSV migration
 
@@ -253,7 +264,7 @@ The lab has 14 synthetic files: four eligible main-scope logs, recent/current/fu
 
 Reload lab.clixml after reopening PowerShell. inventory.csv records timestamps and expected outcomes. Keep EvaluationTimeUtc fixed for the boundary policy: only before-cutoff.log qualifies. Real cleanup always uses the current time, so boundary-data is deliberately outside the main deletion scope. Generate a fresh default lab for live deletion tests; an old reference date can change live eligibility.
 
-For real SQL acceptance, first deploy the table in a disposable database, then run:
+For real SQL acceptance, first deploy the schema in a disposable database, then run:
 
 ```powershell
 $acceptance =
@@ -266,7 +277,7 @@ $acceptance =
 ./tools/Test-SqlServerRelease.ps1 @acceptance -Execute
 ```
 
-The test creates two synthetic rules under a unique job name and leaves them and retained fixtures for inspection. It checks unchanged preview status, eight deletions including hidden logs, persisted UTC/machine/exception fields, a read-only-file failure and a later successful run clearing the exception bit. It does not create a database, login, table or scheduled task. Keep the returned JobName so the SE can remove that test configuration afterwards.
+The test creates two synthetic rules under a unique job name and leaves them and retained fixtures for inspection. It checks unchanged preview status, eight deletions including hidden logs, persisted UTC/machine/exception fields, a read-only-file failure and a later successful run becoming the latest result while retaining the original failure. It does not create a database, login, table or scheduled task. It verifies three job runs and six rule runs, with zero history from previews. Keep the returned JobName so the SE can remove test configuration and manage the history separately.
 
 The stable release gate is documented in [release readiness](release-readiness.md); actual evidence and limits are in [verification](verification.md).
 

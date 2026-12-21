@@ -10,6 +10,8 @@ or terminating errors return 1. The script does not install dependencies or jobs
 .PARAMETER Credential
 Optional SQL credential when invoked from PowerShell. Scheduled tasks normally
 use integrated authentication as their configured Windows account.
+.PARAMETER TrustServerCertificate
+Opt-in for isolated labs: encrypts SQL traffic but skips server certificate validation.
 .EXAMPLE
 ./Invoke-RetentionJob.ps1 -ServerInstance SQL01 -Database Automation -JobName AppLogs -Execute
 Runs unattended, using the task account and the complete module beside the script.
@@ -26,6 +28,7 @@ param(
     [string]$JobName,
 
     [pscredential]$Credential,
+    [switch]$TrustServerCertificate,
     [switch]$Execute
 )
 
@@ -46,13 +49,14 @@ try
 
     $parameters =
     @{
-        ServerInstance = $ServerInstance
-        Database       = $Database
-        JobName        = $JobName
-        Credential     = $Credential
-        Execute        = [bool]$Execute
-        WhatIf         = [bool]$WhatIfPreference
-        Confirm        = $confirmation
+        ServerInstance         = $ServerInstance
+        Database               = $Database
+        JobName                = $JobName
+        Credential             = $Credential
+        TrustServerCertificate = [bool]$TrustServerCertificate
+        Execute                = [bool]$Execute
+        WhatIf                 = [bool]$WhatIfPreference
+        Confirm                = $confirmation
     }
 
     $result = Invoke-RetentionCleanup @parameters

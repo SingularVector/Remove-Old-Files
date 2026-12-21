@@ -51,7 +51,7 @@
     <rect x="40" y="255" width="250" height="115" rx="10" class="box"/>
     <text x="165" y="289" text-anchor="middle" class="heading">SQL Server</text>
     <text x="165" y="318" text-anchor="middle" class="body">dbo.CleanupRules</text>
-    <text x="165" y="345" text-anchor="middle" class="body">Rules + last-result fields</text>
+    <text x="165" y="345" text-anchor="middle" class="body">Job and rule run history</text>
     <rect x="375" y="245" width="350" height="150" rx="10" class="engine"/>
     <text x="550" y="280" text-anchor="middle" class="heading">RetentionEngine</text>
     <text x="550" y="310" text-anchor="middle" class="body">Load → validate → fresh scan</text>
@@ -76,5 +76,5 @@
     <text x="780" y="284" text-anchor="middle" class="label">Scan / clean</text>
     <path d="M550 395V475" class="edge"/>
     <text x="565" y="440" class="label">Return results</text>
-    <text x="40" y="605" class="body">Plan / WhatIf: no file deletion or SQL status writes. Execute: guarded cleanup and per-rule status recording.</text>
+    <text x="40" y="605" class="body">Plan / WhatIf: no file deletion or SQL status writes. Execute: guarded cleanup and job and rule run history.</text>
 </svg>

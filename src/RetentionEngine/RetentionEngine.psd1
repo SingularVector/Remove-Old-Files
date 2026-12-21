@@ -10,7 +10,7 @@
         'RetentionEngine.psm1'
         'Private/ConvertTo-RetentionPolicy.ps1'
         'Private/Get-RetentionSqlJobDefinition.ps1'
-        'Private/Set-RetentionSqlRuleStatus.ps1'
+        'Private/Write-RetentionSqlHistory.ps1'
         'Private/Invoke-RetentionSqlJob.ps1'
         'Private/New-RetentionSqlConnectionString.ps1'
         'Private/Import-RetentionSqlClient.ps1'

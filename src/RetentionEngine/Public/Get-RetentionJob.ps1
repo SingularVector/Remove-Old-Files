@@ -14,6 +14,8 @@ function Get-RetentionJob
     Existing database containing dbo.CleanupRules.
     .PARAMETER Credential
     Optional SQL Server login. Omit to use the current Windows account.
+    .PARAMETER TrustServerCertificate
+    Opt-in for isolated labs: encrypts SQL traffic but skips server certificate validation.
     .PARAMETER EnabledOnly
     Lists only jobs with at least one enabled cleanup rule.
     .EXAMPLE
@@ -34,6 +36,7 @@ function Get-RetentionJob
         [string]$Database,
 
         [pscredential]$Credential,
+        [switch]$TrustServerCertificate,
 
         [switch]$EnabledOnly
     )
@@ -57,7 +60,7 @@ GROUP BY JobName
     }
     $query += "`nORDER BY JobName;"
 
-    $rows = @(Invoke-RetentionSqlQuery -ServerInstance $ServerInstance -Database $Database -Query $query -Credential $Credential)
+    $rows = @(Invoke-RetentionSqlQuery -ServerInstance $ServerInstance -Database $Database -Query $query -Credential $Credential -TrustServerCertificate:$TrustServerCertificate)
     foreach ($row in $rows)
     {
         [pscustomobject](

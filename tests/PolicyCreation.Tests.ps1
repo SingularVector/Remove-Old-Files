@@ -22,11 +22,8 @@ Describe 'Creating SQL cleanup policies' (
                     {
                         [pscustomobject](
                             @{
-                                RuleId            = [guid]'0e3db0b5-617e-43f7-b357-019bc7865c22'
-                                JobName           = 'AppLogs'
-                                LastExecutedAtUtc = $null
-                                LastHadExceptions = $null
-                                LastMachineName   = $null
+                                RuleId  = [guid]'0e3db0b5-617e-43f7-b357-019bc7865c22'
+                                JobName = 'AppLogs'
                             }
                         )
                     }
@@ -38,7 +35,7 @@ Describe 'Creating SQL cleanup policies' (
             {
                 $rule = New-RetentionPolicy @settings -IncludeSubfolders
                 $rule.RuleId | Should -Be ([guid]'0e3db0b5-617e-43f7-b357-019bc7865c22')
-                $rule.LastExecutedAtUtc | Should -BeNullOrEmpty
+                $rule.PSObject.Properties.Name | Should -Not -Contain 'LastExecutedAtUtc'
                 Should -Invoke Invoke-RetentionSqlQuery -ModuleName RetentionEngine -Times 1 -Exactly -ParameterFilter (
                     {
                         $Query -match 'INSERT INTO dbo.CleanupRules' -and
@@ -81,12 +78,12 @@ Describe 'Creating SQL cleanup policies' (
             {
                 $settings.JobName = "Owner's logs'; --"
                 $credential = [pscredential]::new('cleanup_writer', (ConvertTo-SecureString 'fixture-only' -AsPlainText -Force))
-                $null = New-RetentionPolicy @settings -Credential $credential
+                $null = New-RetentionPolicy @settings -Credential $credential -TrustServerCertificate
                 Should -Invoke Invoke-RetentionSqlQuery -ModuleName RetentionEngine -Times 1 -Exactly -ParameterFilter (
                     {
                         $Parameters[0].Value -eq "Owner's logs'; --" -and
                         $Query -notmatch "Owner" -and
-                        $Credential.UserName -eq 'cleanup_writer'
+                        $Credential.UserName -eq 'cleanup_writer' -and $TrustServerCertificate
                     }
                 )
             }

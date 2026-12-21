@@ -15,9 +15,11 @@ function Invoke-RetentionCleanup
     Automation database containing dbo.CleanupRules.
     .PARAMETER JobName
     Loads enabled rules and executes them sequentially. Real attempts update each
-    rule's last-result fields; report-only and WhatIf runs never update them.
+    job and rule run history; report-only and WhatIf runs never write history.
     .PARAMETER Credential
     Optional SQL login; omit to use the current Windows identity.
+    .PARAMETER TrustServerCertificate
+    Opt-in for isolated labs: encrypts SQL traffic but skips server certificate validation.
     .PARAMETER Execute
     Explicitly opts into deletion. Combine with WhatIf to inspect without writing.
     .EXAMPLE
@@ -50,6 +52,8 @@ function Invoke-RetentionCleanup
 
         [Parameter(ParameterSetName = 'SqlJob')]
         [pscredential]$Credential,
+        [Parameter(ParameterSetName = 'SqlJob')]
+        [switch]$TrustServerCertificate,
 
         [switch]$Execute
     )
@@ -75,13 +79,14 @@ function Invoke-RetentionCleanup
 
         $jobParameters =
         @{
-            ServerInstance = $ServerInstance
-            Database       = $Database
-            JobName        = $JobName
-            Credential     = $Credential
-            Execute        = [bool]$Execute
-            Preview        = [bool]$WhatIfPreference
-            Confirmation   = $confirmation
+            ServerInstance         = $ServerInstance
+            Database               = $Database
+            JobName                = $JobName
+            Credential             = $Credential
+            TrustServerCertificate = [bool]$TrustServerCertificate
+            Execute                = [bool]$Execute
+            Preview                = [bool]$WhatIfPreference
+            Confirmation           = $confirmation
         }
 
         return Invoke-RetentionSqlJob @jobParameters

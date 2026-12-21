@@ -4,7 +4,7 @@ Set-StrictMode -Version Latest
 $privateFiles = @(
     'ConvertTo-RetentionPolicy.ps1'
     'Get-RetentionSqlJobDefinition.ps1'
-    'Set-RetentionSqlRuleStatus.ps1'
+    'Write-RetentionSqlHistory.ps1'
     'Invoke-RetentionSqlJob.ps1'
     'New-RetentionSqlConnectionString.ps1'
     'Import-RetentionSqlClient.ps1'

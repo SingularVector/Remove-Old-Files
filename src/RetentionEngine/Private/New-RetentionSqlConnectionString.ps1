@@ -3,7 +3,8 @@ function New-RetentionSqlConnectionString
     param(
         [string]$ServerInstance,
         [string]$Database,
-        [switch]$SqlAuthentication
+        [switch]$SqlAuthentication,
+        [switch]$TrustServerCertificate
     )
 
     $builder = [System.Data.Common.DbConnectionStringBuilder]::new()
@@ -11,7 +12,7 @@ function New-RetentionSqlConnectionString
     $builder['Initial Catalog'] = $Database
     $builder['Integrated Security'] = -not $SqlAuthentication
     $builder['Encrypt'] = $true
-    $builder['TrustServerCertificate'] = $false
+    $builder['TrustServerCertificate'] = [bool]$TrustServerCertificate
     $builder['Connect Timeout'] = 15
     $builder['Application Name'] = 'Remove-Old-Files'
     $builder['Persist Security Info'] = $false

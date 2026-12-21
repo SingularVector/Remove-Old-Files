@@ -39,6 +39,7 @@ function Invoke-RetentionCleanup
         [string]$Database,
         [string]$JobName,
         [pscredential]$Credential,
+        [switch]$TrustServerCertificate,
         [switch]$Execute
     )
 
@@ -71,8 +72,9 @@ function Invoke-RetentionCleanup
 
     [pscustomobject](
         @{
-            Status = $JobName
-            Mode   = $mode
+            Status                 = $JobName
+            Mode                   = $mode
+            TrustServerCertificate = [bool]$TrustServerCertificate
         }
     )
 }
@@ -111,14 +113,16 @@ function Invoke-RetentionCleanup
                 $result = $json | ConvertFrom-Json
                 $result.Status | Should -Be $Status
                 $result.Mode | Should -Be 'ReportOnly'
+                $result.TrustServerCertificate | Should -BeFalse
             }
         )
 
         It 'passes execute and preview intent through to the cleanup command' (
             {
-                $json = & $script:executable -NoProfile -File $script:entry -ServerInstance SQL01 -Database Automation -JobName Completed -Execute -WhatIf
+                $json = & $script:executable -NoProfile -File $script:entry -ServerInstance SQL01 -Database Automation -JobName Completed -Execute -WhatIf -TrustServerCertificate
                 $LASTEXITCODE | Should -Be 0
                 ($json | ConvertFrom-Json).Mode | Should -Be 'WhatIf'
+                ($json | ConvertFrom-Json).TrustServerCertificate | Should -BeTrue
             }
         )
 

@@ -2,6 +2,10 @@
 
 ## Unreleased — 2.0.0-rc1
 
+- Separate configuration from job/rule history, recording start and terminal states, counts, policy snapshots and exceptions. Add a latest-run view and a single transactional schema installer.
+
+- Add an opt-in TrustServerCertificate switch across SQL commands, scheduled entry and live acceptance; encryption and certificate validation remain enabled by default.
+
 - Make HTML report details collapsible without scripts, with visible counts, expanded errors and full-detail print styling.
 
 - Omit routine age/pattern skip rows from HTML reports while preserving aggregate totals and structured scan details.

@@ -5,6 +5,7 @@ function Invoke-RetentionSqlQuery
         [string]$Database,
         [string]$Query,
         [pscredential]$Credential,
+        [switch]$TrustServerCertificate,
         [object[]]$Parameters = @()
     )
 
@@ -14,7 +15,7 @@ function Invoke-RetentionSqlQuery
     $rows = [System.Collections.Generic.List[object]]::new()
     try
     {
-        $connection = New-RetentionSqlConnection -ServerInstance $ServerInstance -Database $Database -Credential $Credential
+        $connection = New-RetentionSqlConnection -ServerInstance $ServerInstance -Database $Database -Credential $Credential -TrustServerCertificate:$TrustServerCertificate
         $connection.Open()
         $command = $connection.CreateCommand()
         $command.CommandText = $Query

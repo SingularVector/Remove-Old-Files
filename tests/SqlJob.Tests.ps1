@@ -60,6 +60,10 @@ Describe 'SQL-backed sequential cleanup jobs' (
 
                         $script:sqlJobRows = $Rows
                         $script:sqlJobWrites = [Collections.Generic.List[object]]::new()
+                        $script:historyOperations = [Collections.Generic.List[object]]::new()
+                        $script:historyStartFailure = $false
+                        $script:historyRuleStartFailure = $false
+                        $script:historyJobEndFailure = $false
                         $script:sqlJobCanRecord = 1
                         $script:sqlJobWriteFailure = $false
                         $script:sqlJobMissingRow = $false
@@ -80,32 +84,50 @@ Describe 'SQL-backed sequential cleanup jobs' (
                                             }
                                         )
                                     }
-                                    '^UPDATE dbo.CleanupRules'
+                                    '^(INSERT INTO|UPDATE) dbo.Cleanup(Job|Rule)Runs'
                                     {
                                         $values =
                                         @{
                                         }
-
                                         foreach ($parameter in $Parameters)
                                         {
                                             $values[$parameter.Name] = $parameter.Value
                                         }
-
-                                        $script:sqlJobWrites.Add($values)
-
-                                        if ($script:sqlJobWriteFailure)
+                                        $script:historyOperations.Add([pscustomobject](
+                                                @{
+                                                    Query  = $Query
+                                                    Values = $values
+                                                }
+                                            ))
+                                        if (($script:historyStartFailure -and $Query -match '^INSERT INTO dbo.CleanupJobRuns') -or
+                                            ($script:historyRuleStartFailure -and $Query -match '^INSERT INTO dbo.CleanupRuleRuns') -or
+                                            ($script:historyJobEndFailure -and $Query -match '^UPDATE dbo.CleanupJobRuns'))
                                         {
-                                            throw 'Status database unavailable.'
+                                            throw 'History database unavailable.'
                                         }
-
-                                        if ($script:sqlJobMissingRow)
+                                        if ($Query -match '^UPDATE dbo.CleanupRuleRuns')
                                         {
-                                            return @()
+                                            $script:sqlJobWrites.Add($values)
+                                            if ($script:sqlJobWriteFailure)
+                                            {
+                                                throw 'Status database unavailable.'
+                                            }
+                                            if ($script:sqlJobMissingRow)
+                                            {
+                                                return @()
+                                            }
                                         }
-
+                                        $id = if ($values.ContainsKey('@RuleRunId'))
+                                        {
+                                            $values['@RuleRunId']
+                                        }
+                                        else
+                                        {
+                                            $values['@RunId']
+                                        }
                                         return [pscustomobject](
                                             @{
-                                                RuleId = $values['@RuleId']
+                                                HistoryId = $id
                                             }
                                         )
                                     }
@@ -125,6 +147,8 @@ Describe 'SQL-backed sequential cleanup jobs' (
             {
                 $job = Invoke-RetentionCleanup @jobParameters
                 $job.Mode | Should -Be 'ReportOnly'
+                $job.RunId | Should -BeNullOrEmpty
+                $job.HistoryRecorded | Should -BeFalse
                 $job.Status | Should -Be 'Completed'
                 $job.ConfiguredRuleCount | Should -Be 2
                 $job.ProcessedRuleCount | Should -Be 2
@@ -145,6 +169,8 @@ Describe 'SQL-backed sequential cleanup jobs' (
             {
                 $job = Invoke-RetentionCleanup @jobParameters -Execute -WhatIf
                 $job.Mode | Should -Be 'WhatIf'
+                $job.RunId | Should -BeNullOrEmpty
+                $job.HistoryRecorded | Should -BeFalse
                 $job.DeletedCount | Should -Be 0
 
                 foreach ($row in $rows)
@@ -156,26 +182,42 @@ Describe 'SQL-backed sequential cleanup jobs' (
             }
         )
 
-        It 'executes sequentially and records each original rule with UTC, exception bit and machine' (
+        It 'executes sequentially, forwards explicit certificate trust and records each original rule' (
             {
-                $job = Invoke-RetentionCleanup @jobParameters -Execute -Confirm:$false
+                $job = Invoke-RetentionCleanup @jobParameters -Execute -Confirm:$false -TrustServerCertificate
                 $job.Status | Should -Be 'Completed'
                 $job.DeletedCount | Should -Be 2
+                $job.HistoryRecorded | Should -BeTrue
+                $job.RunId | Should -Not -BeNullOrEmpty
                 $job.ErrorCount | Should -Be 0
                 $job.UnattemptedRuleCount | Should -Be 0
                 @($job.Rules | Where-Object StatusRecorded).Count | Should -Be 2
 
+                Should -Invoke Invoke-RetentionSqlQuery -ModuleName RetentionEngine -Times 8 -Exactly -ParameterFilter (
+                    {
+                        $TrustServerCertificate
+                    }
+                )
                 InModuleScope RetentionEngine (
                     {
                         $script:sqlJobWrites.Count | Should -Be 2
+                        $script:historyOperations.Count | Should -Be 6
+                        $script:historyOperations[0].Query | Should -Match '^INSERT INTO dbo.CleanupJobRuns'
+                        $script:historyOperations[0].Values['@MachineName'] | Should -Be ([Environment]::MachineName)
+                        $script:historyOperations[5].Query | Should -Match '^UPDATE dbo.CleanupJobRuns'
+                        $script:historyOperations[5].Values['@DeletedCount'] | Should -Be 2
 
                         for ($index = 0; $index -lt 2; $index++)
                         {
                             $write = $script:sqlJobWrites[$index]
-                            $write['@RuleId'] | Should -Be $script:sqlJobRows[$index].RuleId
+                            $start = $script:historyOperations[1 + 2 * $index].Values
+                            $start['@RuleId'] | Should -Be $script:sqlJobRows[$index].RuleId
+                            $start['@CleanupPath'] | Should -Be $script:sqlJobRows[$index].CleanupPath
+                            $start['@FilePattern'] | Should -Be '*.log'
+                            $start['@RuleRunId'] | Should -Be $write['@RuleRunId']
+                            $write['@RunId'] | Should -Be $script:historyOperations[0].Values['@RunId']
                             $write['@HadExceptions'] | Should -BeFalse
-                            $write['@MachineName'] | Should -Be ([Environment]::MachineName)
-                            $write['@ExecutedAtUtc'].Kind | Should -Be ([DateTimeKind]::Utc)
+                            $write['@EndedAtUtc'].Kind | Should -Be ([DateTimeKind]::Utc)
                         }
                     }
                 )
@@ -286,7 +328,7 @@ Describe 'SQL-backed sequential cleanup jobs' (
                     {
                         Invoke-RetentionCleanup @jobParameters -Execute -Confirm:$false
                     }
-                ) | Should -Throw '*cannot update*'
+                ) | Should -Throw '*cannot read, insert and update*'
 
                 foreach ($row in $rows)
                 {
@@ -334,6 +376,40 @@ Describe 'SQL-backed sequential cleanup jobs' (
             }
         )
 
+        It 'retains the failed rule history across a subsequent successful job run' (
+            {
+                $readOnly = Join-Path $rows[0].CleanupPath 'old.log'
+                [IO.File]::SetAttributes($readOnly, [IO.FileAttributes]::ReadOnly)
+                try
+                {
+                    $failure = Invoke-RetentionCleanup @jobParameters -Execute -Confirm:$false
+                    $failure.HistoryRecorded | Should -BeTrue
+                    $failure.Status | Should -Be 'Partial'
+                }
+                finally
+                {
+                    [IO.File]::SetAttributes($readOnly, [IO.FileAttributes]::Normal)
+                }
+                $recovery = Invoke-RetentionCleanup @jobParameters -Execute -Confirm:$false
+                $recovery.HistoryRecorded | Should -BeTrue
+                $recovery.Status | Should -Be 'Completed'
+                $recovery.RunId | Should -Not -Be $failure.RunId
+
+                InModuleScope RetentionEngine (
+                    {
+                        $script:historyOperations.Count | Should -Be 12
+                        $script:sqlJobWrites.Count | Should -Be 4
+                        $script:sqlJobWrites[0]['@HadExceptions'] | Should -BeTrue
+                        $script:sqlJobWrites[0]['@ErrorCount'] | Should -Be 1
+                        $script:sqlJobWrites[0]['@ErrorMessage'] | Should -Match 'read-only'
+                        $script:sqlJobWrites[2]['@HadExceptions'] | Should -BeFalse
+                        $script:sqlJobWrites[2]['@RuleRunId'] | Should -Not -Be $script:sqlJobWrites[0]['@RuleRunId']
+                        $script:sqlJobWrites[2]['@ErrorMessage'] | Should -Be ([DBNull]::Value)
+                    }
+                )
+            }
+        )
+
         It 'stops before the next rule if the status database fails after deletion' (
             {
                 InModuleScope RetentionEngine (
@@ -348,12 +424,12 @@ Describe 'SQL-backed sequential cleanup jobs' (
                 $job.ProcessedRuleCount | Should -Be 1
                 $job.UnattemptedRuleCount | Should -Be 1
                 $job.Rules[0].StatusRecorded | Should -BeFalse
-                $job.Errors[0].Operation | Should -Be 'RecordRuleStatus'
+                $job.Errors[0].Operation | Should -Be 'CompleteRuleHistory'
                 [IO.File]::Exists((Join-Path $rows[1].CleanupPath 'old.log')) | Should -BeTrue
             }
         )
 
-        It 'does not recreate a rule that disappeared before status recording' (
+        It 'stops if a history completion cannot confirm its original row' (
             {
                 InModuleScope RetentionEngine (
                     {
@@ -363,7 +439,60 @@ Describe 'SQL-backed sequential cleanup jobs' (
 
                 $job = Invoke-RetentionCleanup @jobParameters -Execute -Confirm:$false
                 $job.UnattemptedRuleCount | Should -Be 1
-                $job.Errors[0].Message | Should -Match 'removed or reassigned'
+                $job.Errors[0].Message | Should -Match 'was not confirmed'
+            }
+        )
+
+        It 'does not delete when the initial job history cannot be created' (
+            {
+                InModuleScope RetentionEngine (
+                    {
+                        $script:historyStartFailure = $true
+                    }
+                )
+                (
+                    {
+                        Invoke-RetentionCleanup @jobParameters -Execute -Confirm:$false
+                    }
+                ) | Should -Throw '*History database unavailable*'
+                foreach ($row in $rows)
+                {
+                    [IO.File]::Exists((Join-Path $row.CleanupPath 'old.log')) | Should -BeTrue
+                }
+            }
+        )
+
+        It 'does not attempt deletion when rule start history cannot be confirmed' (
+            {
+                InModuleScope RetentionEngine (
+                    {
+                        $script:historyRuleStartFailure = $true
+                    }
+                )
+                $job = Invoke-RetentionCleanup @jobParameters -Execute -Confirm:$false
+                $job.Status | Should -Be 'Failed'
+                $job.HistoryRecorded | Should -BeFalse
+                $job.UnattemptedRuleCount | Should -Be 2
+                $job.Errors[0].Operation | Should -Be 'StartRuleHistory'
+                foreach ($row in $rows)
+                {
+                    [IO.File]::Exists((Join-Path $row.CleanupPath 'old.log')) | Should -BeTrue
+                }
+            }
+        )
+
+        It 'returns a failure when job completion history is not confirmed' (
+            {
+                InModuleScope RetentionEngine (
+                    {
+                        $script:historyJobEndFailure = $true
+                    }
+                )
+                $job = Invoke-RetentionCleanup @jobParameters -Execute -Confirm:$false
+                $job.Status | Should -Be 'Partial'
+                $job.HistoryRecorded | Should -BeFalse
+                $job.DeletedCount | Should -Be 2
+                $job.Errors[0].Operation | Should -Be 'CompleteJobHistory'
             }
         )
 

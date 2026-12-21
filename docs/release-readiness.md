@@ -1,6 +1,6 @@
 # Release readiness: 2.0.0-rc1
 
-The agreed implementation is complete: one SQL Server rules table, named sequential jobs, preview-first cleanup, per-rule last-result fields, scan HTML and structured execution results. The repository cleanup does not add features or change the module's public commands.
+The agreed implementation is complete: a SQL Server rules table plus job/rule run history, named sequential jobs, preview-first cleanup, scan HTML and structured execution results. The schema installation must be validated on a disposable database before release.
 
 ## Remaining stable-release gates
 
@@ -9,7 +9,7 @@ The agreed implementation is complete: one SQL Server rules table, named sequent
 
 The preceding revision bad36eb passed [Windows CI](https://github.com/SingularVector/Remove-Old-Files/actions/runs/40590227876). This does not establish a hosted result for later layout changes, and it is not a live SQL connection test.
 
-Deploy the table manually in a disposable automation database, then run from the repository root:
+Deploy the SQL schema manually in a disposable automation database, then run from the repository root:
 
 ```powershell
 $acceptance =
@@ -22,7 +22,7 @@ $acceptance =
 ./tools/Test-SqlServerRelease.ps1 @acceptance -Execute
 ```
 
-This creates two synthetic rules under a unique job name, performs real cleanup of its fixtures and leaves the rules and retained files for inspection. It checks previews, persisted statuses, hidden-file removal, a read-only-file failure and exception-bit reset. Do not point it at existing data. The database, table, account and new local lab path are explicit prerequisites; the test does not create a service or schedule.
+This creates two synthetic rules under a unique job name, performs real cleanup of its fixtures and leaves the rules and retained files for inspection. It checks previews, persisted statuses, hidden-file removal, a read-only-file failure, latest-result recovery and retained historical failures. Do not point it at existing data. The database, table, account and new local lab path are explicit prerequisites; the test does not create a service or schedule.
 
 After both gates pass, record the exact verified revision, remove the rc1 marker for 2.0.0 and build a fresh package. Publishing or pushing remains a separate user decision. A code rollback cannot restore files already deleted.
 

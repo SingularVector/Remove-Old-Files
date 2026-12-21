@@ -126,6 +126,31 @@ Describe 'SQL Server job discovery' (
             }
         )
 
+        It 'allows certificate trust only by explicit opt-in, without disabling encryption' (
+            {
+                Mock Invoke-RetentionSqlQuery -ModuleName RetentionEngine (
+                    {
+                        return @()
+                    }
+                )
+                $null = Get-RetentionJob -ServerInstance SQL01 -Database Automation -TrustServerCertificate
+                Should -Invoke Invoke-RetentionSqlQuery -ModuleName RetentionEngine -Times 1 -Exactly -ParameterFilter (
+                    {
+                        $TrustServerCertificate
+                    }
+                )
+                $text = & (Get-Module RetentionEngine) (
+                    {
+                        New-RetentionSqlConnectionString -ServerInstance SQL01 -Database Automation -TrustServerCertificate
+                    }
+                )
+                $builder = [System.Data.Common.DbConnectionStringBuilder]::new()
+                $builder.set_ConnectionString($text)
+                [string]$builder['Encrypt'] | Should -Be 'True'
+                [string]$builder['TrustServerCertificate'] | Should -Be 'True'
+            }
+        )
+
         It 'rejects an actual database call on non-Windows hosts' -Skip:$IsWindows (
             {
                 (

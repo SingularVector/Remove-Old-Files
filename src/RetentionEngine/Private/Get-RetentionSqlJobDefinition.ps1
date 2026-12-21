@@ -4,7 +4,8 @@ function Get-RetentionSqlJobDefinition
         [string]$ServerInstance,
         [string]$Database,
         [string]$JobName,
-        [pscredential]$Credential
+        [pscredential]$Credential,
+        [switch]$TrustServerCertificate
     )
 
     # Read a deterministic configuration snapshot; no work claiming or machine assignment.
@@ -26,11 +27,12 @@ ORDER BY RuleId;
 
     $sqlParameters =
     @{
-        ServerInstance = $ServerInstance
-        Database       = $Database
-        Query          = $query
-        Parameters     = @($jobParameter)
-        Credential     = $Credential
+        ServerInstance         = $ServerInstance
+        Database               = $Database
+        Query                  = $query
+        Parameters             = @($jobParameter)
+        Credential             = $Credential
+        TrustServerCertificate = [bool]$TrustServerCertificate
     }
 
     $rows = @(Invoke-RetentionSqlQuery @sqlParameters)

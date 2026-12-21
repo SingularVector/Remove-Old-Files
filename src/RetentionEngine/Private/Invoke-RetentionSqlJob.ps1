@@ -5,6 +5,7 @@ function Invoke-RetentionSqlJob
         [string]$Database,
         [string]$JobName,
         [pscredential]$Credential,
+        [switch]$TrustServerCertificate,
         [bool]$Execute,
         [bool]$Preview,
         [hashtable]$Confirmation
@@ -12,22 +13,26 @@ function Invoke-RetentionSqlJob
 
     $connection =
     @{
-        ServerInstance = $ServerInstance
-        Database       = $Database
-        Credential     = $Credential
+        ServerInstance         = $ServerInstance
+        Database               = $Database
+        Credential             = $Credential
+        TrustServerCertificate = [bool]$TrustServerCertificate
     }
 
     $definition = Get-RetentionSqlJobDefinition @connection -JobName $JobName
 
-    # Detect missing status-write permissions before deleting anything. This read-only
-    # check honours column-level grants; it cannot guarantee future DB availability.
-    if ($Execute -and -not $Preview -and $definition.Rules.Count -gt 0)
+    # Preflight the history tables before any deletion; no writes occur for previews.
+    $recordHistory = $Execute -and -not $Preview -and $definition.Rules.Count -gt 0
+    if ($recordHistory)
     {
         $permissionQuery = @'
 SELECT CASE WHEN
-    HAS_PERMS_BY_NAME(N'dbo.CleanupRules', N'OBJECT', N'UPDATE', N'LastExecutedAtUtc', N'COLUMN') = 1 AND
-    HAS_PERMS_BY_NAME(N'dbo.CleanupRules', N'OBJECT', N'UPDATE', N'LastHadExceptions', N'COLUMN') = 1 AND
-    HAS_PERMS_BY_NAME(N'dbo.CleanupRules', N'OBJECT', N'UPDATE', N'LastMachineName', N'COLUMN') = 1
+    HAS_PERMS_BY_NAME(N'dbo.CleanupJobRuns', N'OBJECT', N'SELECT') = 1 AND
+    HAS_PERMS_BY_NAME(N'dbo.CleanupJobRuns', N'OBJECT', N'INSERT') = 1 AND
+    HAS_PERMS_BY_NAME(N'dbo.CleanupJobRuns', N'OBJECT', N'UPDATE') = 1 AND
+    HAS_PERMS_BY_NAME(N'dbo.CleanupRuleRuns', N'OBJECT', N'SELECT') = 1 AND
+    HAS_PERMS_BY_NAME(N'dbo.CleanupRuleRuns', N'OBJECT', N'INSERT') = 1 AND
+    HAS_PERMS_BY_NAME(N'dbo.CleanupRuleRuns', N'OBJECT', N'UPDATE') = 1
 THEN 1 ELSE 0 END AS CanRecordStatus;
 '@
 
@@ -35,7 +40,7 @@ THEN 1 ELSE 0 END AS CanRecordStatus;
 
         if ($permission.Count -ne 1 -or $permission[0].CanRecordStatus -ne 1)
         {
-            throw 'The SQL account cannot update the three last-result columns. No cleanup was attempted.'
+            throw 'The SQL account cannot read, insert and update history tables. No cleanup was attempted.'
         }
     }
 
@@ -67,6 +72,8 @@ THEN 1 ELSE 0 END AS CanRecordStatus;
 
     $job = [pscustomobject](
         @{
+            RunId                = $null
+            HistoryRecorded      = $false
             JobName              = $JobName
             Mode                 = $mode
             Status               = 'Completed'
@@ -79,6 +86,7 @@ THEN 1 ELSE 0 END AS CanRecordStatus;
             UnattemptedRuleCount = $definition.Rules.Count
             PlannedCount         = 0
             DeletedCount         = 0
+            DeletedBytesObserved = [long]0
             SkippedCount         = 0
             ErrorCount           = 0
             Rules                = @()
@@ -86,11 +94,20 @@ THEN 1 ELSE 0 END AS CanRecordStatus;
         }
     )
 
+    if ($recordHistory)
+    {
+        $job.RunId = [guid]::NewGuid()
+        Write-RetentionSqlHistory @connection -Operation StartJob -Job $job
+    }
+
     foreach ($rule in $definition.Rules)
     {
         $entry = [pscustomobject](
             @{
                 RuleId          = $rule.RuleId
+                RuleRunId       = $null
+                StartedAtUtc    = [datetime]::UtcNow
+                EndedAtUtc      = $null
                 Status          = 'Failed'
                 HadExceptions   = $false
                 StatusRecorded  = $false
@@ -98,6 +115,27 @@ THEN 1 ELSE 0 END AS CanRecordStatus;
                 ErrorMessage    = $null
             }
         )
+
+        if ($recordHistory)
+        {
+            $entry.RuleRunId = [guid]::NewGuid()
+            try
+            {
+                Write-RetentionSqlHistory @connection -Operation StartRule -Job $job -Rule $rule -Entry $entry
+            }
+            catch
+            {
+                $job.ErrorCount++
+                $errors.Add([pscustomobject](
+                        @{
+                            RuleId    = $rule.RuleId
+                            Operation = 'StartRuleHistory'
+                            Message   = $_.Exception.Message
+                        }
+                    ))
+                break
+            }
+        }
 
         try
         {
@@ -126,6 +164,8 @@ THEN 1 ELSE 0 END AS CanRecordStatus;
 
             $job.DeletedCount += $execution.DeletedCount
 
+            $job.DeletedBytesObserved += $execution.DeletedBytesObserved
+
             $job.SkippedCount += $execution.SkippedCount
 
             $job.ErrorCount += $execution.ErrorCount + $execution.ScanReport.ErrorCount
@@ -139,17 +179,19 @@ THEN 1 ELSE 0 END AS CanRecordStatus;
             $job.ErrorCount++
         }
 
+        $entry.EndedAtUtc = [datetime]::UtcNow
+
         $results.Add($entry)
 
         $job.ProcessedRuleCount++
 
         $job.UnattemptedRuleCount--
 
-        if ($Execute -and -not $Preview)
+        if ($recordHistory)
         {
             try
             {
-                Set-RetentionSqlRuleStatus @connection -JobName $JobName -RuleId $rule.RuleId -HadExceptions $entry.HadExceptions
+                Write-RetentionSqlHistory @connection -Operation CompleteRule -Job $job -Rule $rule -Entry $entry
 
                 $entry.StatusRecorded = $true
             }
@@ -162,7 +204,7 @@ THEN 1 ELSE 0 END AS CanRecordStatus;
                 $errors.Add([pscustomobject](
                         @{
                             RuleId    = $rule.RuleId
-                            Operation = 'RecordRuleStatus'
+                            Operation = 'CompleteRuleHistory'
                             Message   = $_.Exception.Message
                         }
                     ))
@@ -218,6 +260,33 @@ THEN 1 ELSE 0 END AS CanRecordStatus;
     $job.EndedAtUtc = [datetime]::UtcNow
 
     $job.Rules = $results.ToArray()
+
+    # Leave an uncertified history row Running if any history operation was uncertain.
+    # Never claim a completed job when the history store did not acknowledge the writes.
+    if ($recordHistory -and $errors.Count -eq 0)
+    {
+        try
+        {
+            Write-RetentionSqlHistory @connection -Operation CompleteJob -Job $job
+            $job.HistoryRecorded = $true
+        }
+        catch
+        {
+            $job.ErrorCount++
+            $job.Status = 'Failed'
+            if ($job.DeletedCount -gt 0)
+            {
+                $job.Status = 'Partial'
+            }
+            $errors.Add([pscustomobject](
+                    @{
+                        RuleId    = $null
+                        Operation = 'CompleteJobHistory'
+                        Message   = $_.Exception.Message
+                    }
+                ))
+        }
+    }
 
     $job.Errors = $errors.ToArray()
 

@@ -3,7 +3,8 @@ function New-RetentionSqlConnection
     param(
         [string]$ServerInstance,
         [string]$Database,
-        [pscredential]$Credential
+        [pscredential]$Credential,
+        [switch]$TrustServerCertificate
     )
 
     if (-not $IsWindows)
@@ -13,7 +14,7 @@ function New-RetentionSqlConnection
 
     Import-RetentionSqlClient
 
-    $connectionString = New-RetentionSqlConnectionString -ServerInstance $ServerInstance -Database $Database -SqlAuthentication:($null -ne $Credential)
+    $connectionString = New-RetentionSqlConnectionString -ServerInstance $ServerInstance -Database $Database -SqlAuthentication:($null -ne $Credential) -TrustServerCertificate:$TrustServerCertificate
     $connection = $null
     try
     {
