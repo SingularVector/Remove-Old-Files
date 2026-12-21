@@ -70,11 +70,11 @@ History is separate:
 
 - dbo.CleanupJobRuns: one RunId for each real enabled job attempt, host, UTC start/end, status and aggregate counts/bytes.
 - dbo.CleanupRuleRuns: one RuleRunId per attempted rule, linked to RunId, with a rule policy snapshot, UTC start/end, counts, observed bytes, exception flag and diagnostics. RuleId is retained even if the configuration is later removed; there is no cascading delete from rules.
-- dbo.vw_CleanupRulesLastRun: latest completed attempt per current rule (and NULL last-result fields for rules without completed history). Earlier exceptions remain available in history.
+- dbo.vw_CleanupRulesLastRun: latest terminal attempt per current rule, including failed attempts (and NULL last-result fields for rules without terminal history). Earlier exceptions remain available in history.
 
 An enabled execution inserts a Running job row and then a Running rule row before any filesystem action for that rule. Terminal writes update only their respective history rows. A Running row can signify an interrupted or uncertain execution; it is not proof that no deletion happened. Do not automatically retry or rewrite such rows. Inspect the filesystem and captured logs. Plans, WhatIf, and disabled-only jobs create no history. Unknown or invalid jobs fail before history is written.
 
-Runtime permissions are SELECT on configuration and SELECT/INSERT/UPDATE on the history tables; no configuration write permissions are needed. The latest-status view is optional for reporting and required by the acceptance tool. The configuration administrator needs INSERT and SELECT. For existing database roles:
+Runtime permissions are SELECT on configuration and SELECT/INSERT/UPDATE on the history tables; no configuration write permissions are needed. The latest-status view is optional for reporting and required by the acceptance tool. The configuration administrator needs SELECT, INSERT, UPDATE and DELETE on the configuration table for rule administration. For existing database roles:
 
 ```sql
 GRANT SELECT ON OBJECT::dbo.CleanupRules TO [CleanupRuntime];
@@ -82,7 +82,7 @@ GRANT SELECT, INSERT, UPDATE ON OBJECT::dbo.CleanupJobRuns TO [CleanupRuntime];
 GRANT SELECT, INSERT, UPDATE ON OBJECT::dbo.CleanupRuleRuns TO [CleanupRuntime];
 GRANT SELECT ON OBJECT::dbo.vw_CleanupRulesLastRun TO [CleanupRuntime];
 
-GRANT SELECT, INSERT ON OBJECT::dbo.CleanupRules TO [CleanupAdministrators];
+GRANT SELECT, INSERT, UPDATE, DELETE ON OBJECT::dbo.CleanupRules TO [CleanupAdministrators];
 ```
 
 Replace those role names with existing principals. Remove old configuration-write grants from the runtime account if present. These examples do not create users, roles or logins. The DBA owns history retention and backup policy; the module never purges history automatically.
@@ -137,6 +137,24 @@ WhatIf validates the settings without contacting SQL Server. A real insert retur
 A second insert creates another rule; it does not update the first one. Paths need not exist on the configuring machine. Agree on job-name spelling/case with the DBA because grouping follows the database collation. After an uncertain connection failure, inspect the table before retrying an insert.
 
 Get-RetentionJob includes disabled-only job names by default. Use EnabledOnly to list names with active rules, or Select-Object -ExpandProperty JobName to obtain strings for task configuration.
+
+### Manage existing rules
+
+Get-RetentionPolicy returns configuration rows including RuleId and Enabled, without reading run history. List all rules, filter by JobName or look up one RuleId. EnabledOnly is optional.
+
+```powershell
+Get-RetentionPolicy @connection -JobName 'AppLogs'
+
+# Use the RuleId returned by New-RetentionPolicy or Get-RetentionPolicy.
+Disable-RetentionPolicy @connection -RuleId $created.RuleId
+Enable-RetentionPolicy @connection -RuleId $created.RuleId
+
+Remove-RetentionPolicy @connection -RuleId $created.RuleId -WhatIf
+# Only after reviewing the selected rule:
+Remove-RetentionPolicy @connection -RuleId $created.RuleId -Confirm
+```
+
+Stop the relevant scheduled job and wait for any running instance to finish before modifying its rules: a job that already loaded its configuration may still use that snapshot. Disabling or enabling changes only Enabled; removal deletes only that configuration row. All prior history remains available in CleanupJobRuns and CleanupRuleRuns even after a rule is removed. The latest-run view lists current rules only. These commands return the affected configuration row, raise an error if the rule is not found, support WhatIf without connecting to SQL Server, and never touch filesystem data. Removal requests confirmation by default. No schema change is needed.
 
 ## 3. Inspect the plan and optional HTML
 
@@ -287,6 +305,10 @@ The stable release gate is documented in [release readiness](release-readiness.m
 | --- | --- |
 | Get-RetentionJob | Discover configured names and rule counts |
 | New-RetentionPolicy | Insert one SQL rule with parameterised values and WhatIf support |
+| Get-RetentionPolicy | List or filter SQL rule configuration |
+| Disable-RetentionPolicy | Disable one rule by RuleId |
+| Enable-RetentionPolicy | Enable one rule by RuleId |
+| Remove-RetentionPolicy | Remove one configuration row without deleting run history |
 | Invoke-RetentionCleanup | Plan or execute a local policy or named SQL job |
 | Get-RetentionReport | Read-only scan of one policy |
 | Export-RetentionReportHtml | Export a report-only scan as standalone HTML |

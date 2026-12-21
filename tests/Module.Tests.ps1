@@ -12,17 +12,21 @@ Describe 'Module surface and standalone distribution' (
         It 'exports only the supported public commands and keeps helpers private' (
             {
                 $expected = @(
+                    'Disable-RetentionPolicy'
+                    'Enable-RetentionPolicy'
                     'Export-RetentionReportHtml'
                     'Get-RetentionBatchReport'
                     'Get-RetentionJob'
+                    'Get-RetentionPolicy'
                     'Get-RetentionReport'
                     'Import-RetentionPolicyCsv'
                     'Invoke-RetentionCleanup'
                     'New-RetentionPolicy'
+                    'Remove-RetentionPolicy'
                 )
                 $actual = @(Get-Command -Module RetentionEngine | Sort-Object Name | Select-Object -ExpandProperty Name)
                 ($actual -join ',') | Should -Be ($expected -join ',')
-                foreach ($name in 'Get-RetentionAttributes', 'Remove-RetentionCandidate', 'Write-RetentionHtmlFile')
+                foreach ($name in 'Get-RetentionAttributes', 'Remove-RetentionCandidate', 'Write-RetentionHtmlFile', 'Set-RetentionSqlPolicyState')
                 {
                     Get-Command -Name $name -ErrorAction SilentlyContinue | Should -BeNullOrEmpty
                 }
@@ -136,7 +140,7 @@ $result = Invoke-RetentionCleanup -Policy $policy
                     $result.Status | Should -Be 'Disabled'
                     $result.Mode | Should -Be 'ReportOnly'
                     $result.DeletedCount | Should -Be 0
-                    $result.CommandCount | Should -Be 7
+                    $result.CommandCount | Should -Be 11
                 }
                 finally
                 {

@@ -31,4 +31,6 @@ Invoke-RetentionCleanup -ServerInstance SQL01 -Database Automation -JobName AppL
 
 The root Invoke-RetentionJob.ps1 is the Task Scheduler entry point. Production needs that file and the complete src/RetentionEngine directory; tests and build/lab tools stay in the source repository. No task, database or table is created automatically.
 
+Use Get-RetentionPolicy to list configuration and Enable-RetentionPolicy, Disable-RetentionPolicy or Remove-RetentionPolicy to administer a rule by RuleId. Existing run history is preserved. See the guide for permissions and safe rule changes.
+
 The former single-script implementation and environment-specific CSV are available in Git history. Current CSV commands remain report-only migration helpers. See the guide for their supported format.

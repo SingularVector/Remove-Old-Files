@@ -11,6 +11,7 @@
         'Private/ConvertTo-RetentionPolicy.ps1'
         'Private/Get-RetentionSqlJobDefinition.ps1'
         'Private/Write-RetentionSqlHistory.ps1'
+        'Private/Set-RetentionSqlPolicyState.ps1'
         'Private/Invoke-RetentionSqlJob.ps1'
         'Private/New-RetentionSqlConnectionString.ps1'
         'Private/Import-RetentionSqlClient.ps1'
@@ -18,6 +19,10 @@
         'Private/Invoke-RetentionSqlQuery.ps1'
         'Public/Get-RetentionJob.ps1'
         'Public/New-RetentionPolicy.ps1'
+        'Public/Get-RetentionPolicy.ps1'
+        'Public/Disable-RetentionPolicy.ps1'
+        'Public/Enable-RetentionPolicy.ps1'
+        'Public/Remove-RetentionPolicy.ps1'
         'Private/ConvertTo-RetentionHtmlTable.ps1'
         'Private/ConvertTo-RetentionHtmlText.ps1'
         'Private/Get-RetentionAttributes.ps1'
@@ -138,7 +143,7 @@
         'lib/zh-Hant/Microsoft.Data.SqlClient.resources.dll'
         # SQL CLIENT BUNDLE END
     )
-    FunctionsToExport = @('Get-RetentionReport', 'Export-RetentionReportHtml', 'Import-RetentionPolicyCsv', 'Get-RetentionBatchReport', 'Invoke-RetentionCleanup', 'Get-RetentionJob', 'New-RetentionPolicy')
+    FunctionsToExport = @('Get-RetentionReport', 'Export-RetentionReportHtml', 'Import-RetentionPolicyCsv', 'Get-RetentionBatchReport', 'Invoke-RetentionCleanup', 'Get-RetentionJob', 'New-RetentionPolicy', 'Get-RetentionPolicy', 'Disable-RetentionPolicy', 'Enable-RetentionPolicy', 'Remove-RetentionPolicy')
     CmdletsToExport   = @()
     VariablesToExport = @()
     AliasesToExport   = @()
