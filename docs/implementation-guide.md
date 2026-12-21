@@ -2,7 +2,7 @@
 
 Remove-Old-Files centralises cleanup rules in SQL Server. A Windows scheduled task supplies a job name, the PowerShell module reads that job's enabled rules, and it processes them one at a time. Each real job and rule attempt records its own history, including timestamps, host, counts and exceptions.
 
-This is the implementation guide for **RetentionEngine 2.0.0-rc1**. The scope is Windows x64, PowerShell 7.4 or later, SQL Server, one configuration table and two history tables. The systems engineer chooses the machine and schedule. There is no machine registry, work claiming, parallel worker engine or automatic task deployment.
+This is the implementation guide for **RetentionEngine 2.0.0**. The scope is Windows x64, PowerShell 7.4 or later, SQL Server, one configuration table and two history tables. The systems engineer chooses the machine and schedule. There is no machine registry, work claiming, parallel worker engine or automatic task deployment.
 
 ## Architecture
 
@@ -52,7 +52,7 @@ The database script and this guide may be retained with the deployment kit for a
 
 ## 1. Prepare SQL Server
 
-Use an existing automation database. The module never creates a database, login, user or table. Select the intended database and deploy `database/sqlserver/001_cleanup_schema.sql` manually in a session with no open transaction. Execute the entire SQL file as a single batch (in DBeaver select all text and Execute SQL Statement). The installer creates all three tables, indexes and the latest-run view atomically; it refuses existing cleanup objects and never drops or replaces their data. An earlier unreleased lab schema is not upgraded automatically. Use a fresh disposable database for this release candidate. For a database containing data you need, back it up and plan a separate migration rather than dropping it.
+Use an existing automation database. The module never creates a database, login, user or table. Select the intended database and deploy `database/sqlserver/001_cleanup_schema.sql` manually in a session with no open transaction. Execute the entire SQL file as a single batch (in DBeaver select all text and Execute SQL Statement). The installer creates all three tables, indexes and the latest-run view atomically; it refuses existing cleanup objects and never drops or replaces their data. An earlier unreleased lab schema is not upgraded automatically. Use a fresh disposable database for acceptance tests. If the current schema is already installed, reuse it without rerunning the installer. If installation raises error 50001, inspect the existing objects and schema version; do not drop tables merely to make installation succeed. For a database containing data you need, back it up and plan a separate migration rather than dropping it.
 
 The final configuration table is:
 
@@ -217,7 +217,9 @@ The filesystem is not locked across inspection and deletion. The checks reduce o
 
 ## 5. Configure Windows Task Scheduler
 
-Use the root Invoke-RetentionJob.ps1 entry point. It resolves the module relative to its own location and does not depend on the task's working directory. For example:
+Use an elevated PowerShell session or run Task Scheduler as administrator to register the task when required by local permissions. Registration privileges and runtime privileges are separate: use a dedicated, least-privilege runtime account.
+
+Use the root Invoke-RetentionJob.ps1 entry point with an absolute path. The script resolves the module relative to its own location, but PowerShell must first be able to locate the script. For example:
 
 Program:
 
@@ -231,9 +233,19 @@ Arguments:
 -NoProfile -NonInteractive -File "C:\Automation\Remove-Old-Files\Invoke-RetentionJob.ps1" -ServerInstance SQL01 -Database Automation -JobName AppLogs -Execute
 ```
 
+Start in (working directory):
+
+```text
+C:\Automation\Remove-Old-Files
+```
+
+Use the actual installed PowerShell executable and deployment directory. A relative script path combined with the wrong working directory caused exit code 0x40 in the lab; using the correct working directory resolved it. Prefer the absolute script path above as well.
+
 Omit Execute for a plan. Combine Execute and WhatIf for a preview. The entry point suppresses confirmation by default for unattended runs; an explicitly requested Confirm enables prompts for interactive use. Configure the task not to start another instance while the same job is running. Machine assignment, replacement and duplicate-job prevention remain the SE's responsibility.
 
-The task account needs SQL access, filesystem deletion rights and any required share permissions. Test using the actual scheduled logon settings; an interactive integrated login does not prove that the scheduled account can reach SQL or a UNC share.
+The task account needs SQL access, filesystem deletion rights and any required share permissions. Test using the actual scheduled logon settings; an interactive integrated login does not prove that the scheduled account can reach SQL or a UNC share. A passwordless S4U task is not suitable for assuming access to network resources; choose and test the logon mode for your environment. Start the task on demand and inspect Get-ScheduledTaskInfo, the retained files and SQL history before enabling a recurring trigger.
+
+For an isolated lab with an untrusted SQL certificate, append -TrustServerCertificate to the arguments. Omit it for production and configure a trusted SQL certificate.
 
 | Process exit | Meaning |
 | --- | --- |
@@ -267,7 +279,7 @@ The CSV commands remain migration/reporting helpers and do not write SQL rules o
 
 Import-RetentionPolicyCsv exposes Policies, Warnings, Errors and Overlaps. Get-RetentionBatchReport rejects malformed rows or overlapping roots before scanning. IsReady means configuration validation passed, not that paths exist or access is permitted. The lab generator below produces a correctly shaped CSV with current local paths; no environment-specific production CSV is committed.
 
-## Validate in the VM before release
+## Validate in a disposable Windows VM
 
 Start with a new directory:
 
@@ -297,7 +309,7 @@ $acceptance =
 
 The test creates two synthetic rules under a unique job name and leaves them and retained fixtures for inspection. It checks unchanged preview status, eight deletions including hidden logs, persisted UTC/machine/exception fields, a read-only-file failure and a later successful run becoming the latest result while retaining the original failure. It does not create a database, login, table or scheduled task. It verifies three job runs and six rule runs, with zero history from previews. Keep the returned JobName so the SE can remove test configuration and manage the history separately.
 
-The stable release gate is documented in [release readiness](release-readiness.md); actual evidence and limits are in [verification](verification.md).
+The release checklist is documented in [release readiness](release-readiness.md); actual evidence and limits are in [verification](verification.md).
 
 ## Public command reference
 

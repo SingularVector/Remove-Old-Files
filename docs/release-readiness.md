@@ -1,15 +1,28 @@
-# Release readiness: 2.0.0-rc1
+# Release readiness: 2.0.0
 
-The agreed implementation is complete: a SQL Server rules table plus job/rule run history, named sequential jobs, preview-first cleanup, scan HTML and structured execution results. The schema installation must be validated on a disposable database before release.
+The rewritten module uses SQL rules and separate job/rule history, sequential named jobs, read-only previews, standalone HTML and explicit deletion. Version 2 is a breaking replacement for the earlier standalone CSV script.
 
-## Remaining stable-release gates
+## Acceptance baseline (21 December 2026)
 
-1. A passing Windows CI run on the repository-cleanup revision, including the relocated root launcher and tools.
-2. A successful live SQL acceptance run in the disposable Windows x64 VM, as the intended task account. Repeat with SQL authentication if used in production.
+- Windows [CI run](https://github.com/SingularVector/Remove-Old-Files/actions/runs/50748531531) passed for revision `29762114b648585b9e368a7cc8c2a1d66c7f0096`.
+- Live Windows/SQL acceptance passed on FS01 with PowerShell 7.7.1, integrated authentication and the lab-only certificate override. Both previews, deletion, history and failure/recovery were exercised.
+- Windows Task Scheduler on-demand execution passed success, controlled read-only failure and recovery. Correcting the action working directory fixed its initial launch error. The scheduled logon used the lab account, not a production service identity.
 
-The preceding revision bad36eb passed [Windows CI](https://github.com/SingularVector/Remove-Old-Files/actions/runs/40590227876). This does not establish a hosted result for later layout changes, and it is not a live SQL connection test.
+See [verification](verification.md) for results and limits. The manually copied lab files could not be identified by Git on FS01. These results validate the tested lab configuration, not every production permission, remote path or authentication mode.
 
-Deploy the SQL schema manually in a disposable automation database, then run from the repository root:
+## Release preparation
+
+1. Review the changes, ensure the manifest and report version both read 2.0.0 (no prerelease marker), and exclude private lab evidence.
+2. Run source style, Pester and module packaging checks on the final tree; obtain a passing Windows CI run on the exact release commit.
+3. Merge the reviewed changes into the default branch only after approval. Tag that commit `v2.0.0` and publish a GitHub release using the 2.0.0 changelog entry. Do not reuse a tag or publish from an unreviewed dirty tree.
+4. Provide a complete release-source archive for scheduled deployment (GitHub's generated tag ZIP is sufficient). The module-only builder has a different purpose; it does not include the launcher or schema. Verify both artifacts before distributing them.
+5. Update the blog and tools index after the release is available.
+
+The existing schema installer is intentionally non-destructive. Use a fresh disposable database for retesting; for an earlier schema with retained data, plan a migration rather than rerunning the installer or dropping tables.
+
+## Repeat acceptance for your environment
+
+After installing the schema in a disposable database, run from the repository root (with a fresh directory):
 
 ```powershell
 $acceptance =
@@ -22,8 +35,6 @@ $acceptance =
 ./tools/Test-SqlServerRelease.ps1 @acceptance -Execute
 ```
 
-This creates two synthetic rules under a unique job name, performs real cleanup of its fixtures and leaves the rules and retained files for inspection. It checks previews, persisted statuses, hidden-file removal, a read-only-file failure, latest-result recovery and retained historical failures. Do not point it at existing data. The database, table, account and new local lab path are explicit prerequisites; the test does not create a service or schedule.
+For an isolated lab with an untrusted certificate, add `TrustServerCertificate = $true` to the splat. Use trusted certificates in production. Test SQL authentication if used, and verify the actual scheduled account, recurring trigger, remote SQL and share rights where applicable. The acceptance script creates two synthetic rules and deletes their disposable eligible files only.
 
-After both gates pass, record the exact verified revision, remove the rc1 marker for 2.0.0 and build a fresh package. Publishing or pushing remains a separate user decision. A code rollback cannot restore files already deleted.
-
-See the [implementation guide](implementation-guide.md) for deployment, permissions and operation, and [verification](verification.md) for current evidence.
+A code rollback cannot restore deleted files.

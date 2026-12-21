@@ -30,7 +30,7 @@ function Get-RetentionReport
             RunId                  = [guid]::NewGuid().ToString()
             PolicyId               = $null
             Mode                   = 'ReportOnly'
-            EngineVersion          = '2.0.0-rc1'
+            EngineVersion          = '2.0.0'
             ExecutionHost          = [Environment]::MachineName
             OriginalRoot           = $null
             NormalizedRoot         = $null

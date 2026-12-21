@@ -11,3 +11,6 @@
 # SQL client bundle preparation intermediates; the reviewed runtime bundle stays tracked.
 /tools/SqlClient/bin/
 /tools/SqlClient/obj/
+
+# Local lab evidence can include environment-specific paths and SQL results.
+/RetentionEvidence-*.zip

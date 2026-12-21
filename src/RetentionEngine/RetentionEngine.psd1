@@ -151,8 +151,7 @@
         @{
             PSData = (
                 @{
-                    Prerelease = 'rc1'
-                    Tags       = @('Retention', 'Reporting')
+                    Tags = @('Retention', 'Reporting')
                 }
             )
         }

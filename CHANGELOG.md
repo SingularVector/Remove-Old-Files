@@ -1,6 +1,8 @@
 # Change history
 
-## Unreleased — 2.0.0-rc1
+## Version 2.0.0 — 2026-12-21
+
+**Breaking change:** this is the first stable release of the rewritten RetentionEngine, not an in-place upgrade of the original CSV-driven script. Deploy the new runtime layout and SQL schema; recreate and review rules before enabling deletion.
 
 - Add Get-RetentionPolicy, Enable-RetentionPolicy, Disable-RetentionPolicy and Remove-RetentionPolicy to administer SQL rules without touching files or run history.
 
@@ -22,7 +24,8 @@
 - Harden table deployment with an existing-object guard and rollback/rethrow handling.
 - Place the scheduled-task entry point at the repository root as Invoke-RetentionJob.ps1; group lab and maintenance utilities under tools.
 - Remove superseded legacy files, generated sample/build outputs and duplicate milestone documents; consolidate implementation and operations guidance with an architecture diagram.
-- Hold the stable release until the current Windows CI and live SQL acceptance gates pass.
+- Validate live SQL acceptance, including retained failure history, and Windows Task Scheduler success, controlled failure and recovery. See [verification](docs/verification.md).
+- Document elevated task registration, absolute launcher paths, working directory and non-destructive schema installation.
 
 ## Version 1.1.0
 

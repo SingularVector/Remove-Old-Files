@@ -51,6 +51,31 @@ Describe 'Module surface and standalone distribution' (
             }
         )
 
+        It 'reports the same release version as the module manifest' (
+            {
+                $manifest = Import-PowerShellDataFile -LiteralPath $script:sourceManifest
+                $expectedVersion = $manifest.ModuleVersion
+
+                if ($manifest.PrivateData.PSData.Prerelease)
+                {
+                    $expectedVersion += '-' + $manifest.PrivateData.PSData.Prerelease
+                }
+
+                $policy = [pscustomobject](
+                    @{
+                        PolicyId      = 'version-check'
+                        RootPath      = $TestDrive
+                        FilePattern   = '*.log'
+                        RetentionDays = 30
+                        Recurse       = $false
+                        Enabled       = $false
+                    }
+                )
+
+                (Get-RetentionReport -Policy $policy).EngineVersion | Should -Be $expectedVersion
+            }
+        )
+
         It 'ships the pinned driver and dependency files with matching checksums' (
             {
                 $library = Join-Path (Split-Path $script:sourceManifest) 'lib'
