@@ -4,7 +4,7 @@ The rewritten module uses SQL rules and separate job/rule history, sequential na
 
 ## Acceptance baseline (21 December 2026)
 
-- Windows [CI run](https://github.com/SingularVector/Remove-Old-Files/actions/runs/50748531531) passed for revision `29762114b648585b9e368a7cc8c2a1d66c7f0096`.
+- Windows [CI run](https://github.com/SingularVector/Remove-Old-Files/actions/runs/50748531531) passed for revision `29762114b648585b9e368a7cc8c2a1d66c7f0096`. The exact release commit `18daf6e2b7110ad31b8bfa350e9435d9ab6cf6cc` also passed [Windows CI on `main`](https://github.com/SingularVector/Remove-Old-Files/actions/runs/50885465612).
 - Live Windows/SQL acceptance passed on FS01 with PowerShell 7.7.1, integrated authentication and the lab-only certificate override. Both previews, deletion, history and failure/recovery were exercised.
 - Windows Task Scheduler on-demand execution passed success, controlled read-only failure and recovery. Correcting the action working directory fixed its initial launch error. The scheduled logon used the lab account, not a production service identity.
 

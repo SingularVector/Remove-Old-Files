@@ -4,7 +4,7 @@ Evidence applies to the stated revision and environment. The supported productio
 
 ## 21 December 2026 — release acceptance
 
-Hosted Windows CI passed on [run 50748531531](https://github.com/SingularVector/Remove-Old-Files/actions/runs/50748531531), revision `29762114b648585b9e368a7cc8c2a1d66c7f0096`. The final release-preparation tree was checked locally on macOS: source style passed, Pester passed 189 tests (0 failures, 5 platform-dependent skips), and Build-Module produced RetentionEngine/2.0.0. The release commit still requires its own hosted Windows CI run.
+Hosted Windows CI passed on [run 50748531531](https://github.com/SingularVector/Remove-Old-Files/actions/runs/50748531531), revision `29762114b648585b9e368a7cc8c2a1d66c7f0096`. The final release-preparation tree was checked locally on macOS: source style passed, Pester passed 189 tests (0 failures, 5 platform-dependent skips), and Build-Module produced RetentionEngine/2.0.0. The exact release commit `18daf6e2b7110ad31b8bfa350e9435d9ab6cf6cc` subsequently passed hosted Windows CI on [`main` (run 50885465612)](https://github.com/SingularVector/Remove-Old-Files/actions/runs/50885465612) and on [`feature/report-only-engine` (run 50884121592)](https://github.com/SingularVector/Remove-Old-Files/actions/runs/50884121592). These hosted checks do not replace the live SQL and scheduler acceptance below.
 
 Live acceptance on a Windows lab server (FS01, PowerShell 7.7.1, integrated authentication, isolated SQL Server with TrustServerCertificate enabled) returned Passed. The files were copied manually; Git was not available on the VM, so the exact deployed commit was not independently verified. The acceptance JSON and exported SQL rows establish:
 
